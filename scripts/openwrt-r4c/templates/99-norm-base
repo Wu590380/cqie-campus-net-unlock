@@ -8,7 +8,19 @@
 uci set network.lan.ipaddr='<LAN_IP>'
 uci set network.@device[1].macaddr='<CLONED_WAN_MAC>'
 uci set network.wan.hostname='<WAN_DHCP_HOSTNAME>'
+# 校园网 WAN 只有 link-local IPv6，没有 IPv6 出口。
+# 若 LAN 继续发 ULA/RA/DHCPv6，手机双栈会先走不通的 IPv6 再回落，典型表现为「很卡」。
+uci -q delete network.lan.ip6assign
+uci -q delete network.wan6
+uci -q delete network.globals.ula_prefix
 uci commit network
+
+uci set dhcp.lan.dhcpv6='disabled'
+uci set dhcp.lan.ra='disabled'
+uci set dhcp.lan.ra_slaac='0'
+uci -q delete dhcp.lan.ndp
+uci commit dhcp
+[ -x /etc/init.d/odhcpd ] && /etc/init.d/odhcpd disable
 
 uci -q set wireless.radio0.disabled='0'
 uci -q set wireless.default_radio0.disabled='0'

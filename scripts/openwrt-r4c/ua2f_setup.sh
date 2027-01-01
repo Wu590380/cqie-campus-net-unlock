@@ -11,7 +11,10 @@ uci set ua2f.main.mode='NFQUEUE'
 uci set ua2f.main.nfqueue_workers='1'
 uci set ua2f.main.custom_ua='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 uci set ua2f.main.disable_connmark='1'
-uci set ua2f.firewall.handle_fw=1
+# 关闭 UA2F 自动防火墙规则：默认它会把除 22/443 外所有 TCP 入队，
+# 手机上的 DoT/游戏等非 HTTP 流量会产生 parse error 并增加延迟。
+# 改由 scripts/openwrt-r4c/nftables.norm.nft 的 inet ua2f_http 表只队列 80/8080。
+uci set ua2f.firewall.handle_fw=0
 uci set ua2f.firewall.handle_tls=0
 uci set ua2f.firewall.handle_intranet=1
 uci set ua2f.firewall.handle_mmtls=0

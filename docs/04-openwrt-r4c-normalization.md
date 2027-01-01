@@ -136,7 +136,7 @@ mtd -r write /tmp/openwrt.bin OS1
 
 注意 `uci-defaults` 是在 OpenWrt 首次启动的 `/etc/init.d/boot` 中、`config_generate` 之后运行的；因此 `network.lan` 等已生成，可以直接 `uci set`。
 
-> 我们实测 `option htmode 'HT40'` 在 `iw dev` 里仍显示 20MHz（可能是 mt76 老固件/监管限制），所以模板里用稳定的 `HT20`；如需 300Mbps 再自行研究 `noscan` 等选项。
+> 我们实测先只写 `option htmode 'HT40'`（不带 `noscan`）时，`iw dev` 仍显示 20MHz；加上 `option noscan '1'` 后才真正变成 `width: 40 MHz`，PC 协商速率随之到 300/300 Mbps。模板已用 `HT40 + noscan=1`（2.4G 拥挤时 40MHz 也可能互相干扰，可按需退回 HT20）。
 
 ---
 
@@ -169,7 +169,7 @@ ip route                   # 默认网关 10.x.x.254 等
 
 ## 5. 流量归一规则
 
-### 5.1 nftables：TTL=128 + 丢 QUIC/组播/NTP/直连 DNS
+### 5.1 nftables：TTL=128 + QUIC reject / 组播/NTP/直连 DNS 丢弃
 
 完整文件见 [scripts/openwrt-r4c/nftables.norm.nft](../scripts/openwrt-r4c/nftables.norm.nft)。核心：
 
@@ -185,17 +185,24 @@ table inet normfilter {
     chain forward_wan {
         type filter hook forward priority -10; policy accept;
         oifname "eth0.2" ip daddr 224.0.0.0/4 drop
-        oifname "eth0.2" udp dport 443 drop
+        oifname "eth0.2" udp dport 443 reject
         oifname "eth0.2" udp dport 123 drop
         iifname "br-lan" oifname "eth0.2" udp dport 53 drop
         iifname "br-lan" oifname "eth0.2" tcp dport 53 drop
+    }
+}
+
+table inet ua2f_http {
+    chain postrouting {
+        type filter hook postrouting priority mangle - 5; policy accept;
+        tcp dport { 80, 8080 } ct direction original counter queue flags bypass to 10010
     }
 }
 ```
 
 - TTL 规则在 `postrouting`、不带 `iifname`，因此**转发流量和路由器自身 OUTPUT 都会被改成 128**；对 IPv4 有效。
 - 该值假定的画像是「被克隆 MAC 的那台终端是 Windows（直连 TTL 128）」。如果认证主体实际是 Android/Linux（初始 64）或别的值，请把 128 改成对应值。
-- 丢 QUIC 会迫使浏览器/APP 的 HTTP/3 回落到 TCP；丢组播/NTP/直连 DNS 是为了减少额外协议特征与旁路。
+- QUIC 用 `reject`（立即回 ICMP port-unreachable）而不是 `drop`，让浏览器/APP 的 HTTP/3 立刻回落 TCP；静默 drop 会让客户端等超时才回落，手机首屏/视频会明显卡。丢组播/NTP/直连 DNS 是为了减少额外协议特征与旁路（如果手机配了硬编码 DNS，`drop` 也会造成解析超时，必要时改为 DNAT 到路由器 53 或放行）。
 - 把加载命令放进 `/etc/rc.local`（`exit 0` 之前）实现开机自动加载：
   ```sh
   nft -f /etc/nftables.norm.nft
@@ -205,13 +212,24 @@ table inet normfilter {
 
 安装 [UA2F](https://github.com/Zxilly/UA2F) 的 `mipsel_24kc`（OpenWrt 24.10）ipk 后执行 [scripts/openwrt-r4c/ua2f_setup.sh](../scripts/openwrt-r4c/ua2f_setup.sh)：
 
-- 模式 `NFQUEUE`、队列 10010、`handle_fw=1`
+- 模式 `NFQUEUE`、队列 10010、`handle_fw=0`（关闭 UA2F 自带的“除 22/443 外全部 TCP 入队”规则）
+- 由 `/etc/nftables.norm.nft` 的 `inet ua2f_http` 表只把 **TCP 80/8080** 送进 queue 10010。实测默认 `handle_fw=1` 会把手机上的 DoT(853)/游戏等非 HTTP TCP 也塞进用户态解析，日志出现 `llhttp parse error` 并拖慢；改后正常。
 - `handle_tls=0`：**不改 HTTPS（443 旁路）**
 - `custom_ua` 设为统一桌面 Chrome UA（见脚本）
 - 依赖：`kmod-nft-queue` 等，`opkg install` 会自动从官方 feed 拉取；OPKG 源可换清华镜像加速
 - 不要在这台 4C 上装 UA3F：Go 版 benchmark RSS 约 46MB，对 64MB 内存的 4C 风险太大；UA2F（C 版）进程 VSZ 实测约 3MB。
 
 UA2F 限制：**不改变报文长度**——`custom_ua` 按原 UA 长度截断或补空格。实测用 `curl`（原 UA 很短）访问 `http://ua-check.stagoh.com/`，服务器端看到的是 `Mozilla/5.0`（截断结果）；完整 100+ 字符的浏览器 UA 则会保留更长的统一前缀。
+
+### 5.3 手机很卡排查（2027-01-01 追加）
+
+实测原配置下 PC 经路由器只有 ~52Mbps、手机也很卡。逐项定位后做了三处修复：
+
+1. **关闭 LAN IPv6/ULA**：`network.lan.ip6assign`、`network.wan6`、`network.globals.ula_prefix` 删除；`dhcp.lan.dhcpv6/ra` 设 `disabled`；停掉 `odhcpd` 并删掉 br-lan 上残留的 `fd55:...`。校园网 WAN 只有 link-local IPv6、没有 IPv6 出口，此前手机拿到 ULA 后会先试 IPv6 超时才回落 IPv4（2.5s 级延迟），体感就是“很卡”。改后 PC WLAN 不再有 IPv6 地址。
+2. **强制 40MHz**：见第 3 节末尾。改后 PC 300/300 Mbps，安卓手机 135/108 Mbps 链路；仍只拿到 ~55Mbps 实际下载，说明 WAN/校园出口约 55Mbps 上限，不是无线瓶颈。
+3. **UA2F 只处理 80/8080、QUIC 改 reject**：见 5.1/5.2。非 HTTP TCP 不再进 NFQUEUE，避免 `llhttp parse error` 日志和额外延迟；客户端 HTTP/3 立即回退 TCP。
+
+> 修改 `wifi reload` 后，手机/电脑需要重新连接一次 WiFi 才会拿到新的 40MHz 与 IPv4-only（PC 实测重新执行 `netsh wlan connect` 后才连上 300Mbps）。
 
 ---
 

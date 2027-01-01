@@ -1,6 +1,8 @@
 # /etc/nftables.norm.nft
 # 由 /etc/rc.local 在开机时执行: nft -f /etc/nftables.norm.nft
 # WAN 接口名按实际设备调整；小米路由器 4C（OpenWrt 24.10.x，swconfig）为 eth0.2
+# 注意：UA2F 需设 firewall.handle_fw='0'（不要让它自动生成整段 TCP 队列规则），
+#       由本文件的 inet ua2f_http 表只把 TCP 80/8080 送进 NFQUEUE 10010。
 
 table ip norm {
     chain postrouting {
@@ -13,9 +15,16 @@ table inet normfilter {
     chain forward_wan {
         type filter hook forward priority -10; policy accept;
         oifname "eth0.2" ip daddr 224.0.0.0/4 drop
-        oifname "eth0.2" udp dport 443 drop
+        oifname "eth0.2" udp dport 443 reject
         oifname "eth0.2" udp dport 123 drop
         iifname "br-lan" oifname "eth0.2" udp dport 53 drop
         iifname "br-lan" oifname "eth0.2" tcp dport 53 drop
+    }
+}
+
+table inet ua2f_http {
+    chain postrouting {
+        type filter hook postrouting priority mangle - 5; policy accept;
+        tcp dport { 80, 8080 } ct direction original counter queue flags bypass to 10010
     }
 }
