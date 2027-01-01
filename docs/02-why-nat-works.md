@@ -46,7 +46,7 @@
 - 不需要第三方固件、不需要装插件；
 - 不需要在路由器上跑常驻的认证客户端（认证是**一次性**的，`keepaliveInterval=0`）。
 
-需要改固件的场景只有一个：校方部署了**基于流量特征的多设备检测（DPI）**，那时 NAT 的「隐身」会被穿透 —— 但那是另一个问题，见 [03-detection-and-risks.md](03-detection-and-risks.md)，本仓库不给刷机步骤。
+需要改固件的场景只有一个：校方部署了**基于流量特征的多设备检测（DPI）**，那时 NAT 的「隐身」会被穿透 —— 2027-01 已被实测证实，原理见 [03-detection-and-risks.md](03-detection-and-risks.md)，OpenWrt 进阶实现见 [04-openwrt-r4c-normalization.md](04-openwrt-r4c-normalization.md)。
 
 ## 4. 本机实测命令与结果
 
@@ -105,4 +105,4 @@ python eportal_login.py login --config config.local.json --source-ip <路由器L
 
 ---
 
-结论回顾：**设备限制的本质是并发认证会话数；把认证集中到路由器、把终端藏到 NAT 后面，限制就解除了** —— 全程不刷机、不改路由表、不用第三方固件。
+结论回顾：**设备限制的本质是并发认证会话数；把认证集中到路由器、把终端藏到 NAT 后面，就绕开了会话数限制** —— 基础方案全程不刷机、不改路由表、不用第三方固件；但如果校方启用了流量层的防代理检测，还需要 [04](04-openwrt-r4c-normalization.md) 的进阶归一方案。

@@ -1,0 +1,18 @@
+#!/bin/sh
+# /etc/uci-defaults/99-norm-base
+# 先把 <...> 全部替换成自己的参数，再复制到 ImageBuilder 的 files/etc/uci-defaults/99-norm-base
+# 注意：WAN MAC 必须写在 device 段；仅写 network.wan.macaddr 在实际测试中不生效！
+# 先查看 eth0.2 对应哪个 @device：
+#   uci show network | grep -B1 -A3 "name='eth0.2'"
+
+uci set network.lan.ipaddr='<LAN_IP>'
+uci set network.@device[1].macaddr='<CLONED_WAN_MAC>'
+uci set network.wan.hostname='<WAN_DHCP_HOSTNAME>'
+uci commit network
+
+uci -q set wireless.radio0.disabled='0'
+uci -q set wireless.default_radio0.disabled='0'
+uci commit wireless
+
+# (echo '<ROOT_PASSWORD>'; echo '<ROOT_PASSWORD>') | passwd root 2>/dev/null || true
+exit 0
