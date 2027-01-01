@@ -228,6 +228,7 @@ UA2F 限制：**不改变报文长度**——`custom_ua` 按原 UA 长度截断�
 1. **关闭 LAN IPv6/ULA**：`network.lan.ip6assign`、`network.wan6`、`network.globals.ula_prefix` 删除；`dhcp.lan.dhcpv6/ra` 设 `disabled`；停掉 `odhcpd` 并删掉 br-lan 上残留的 `fd55:...`。校园网 WAN 只有 link-local IPv6、没有 IPv6 出口，此前手机拿到 ULA 后会先试 IPv6 超时才回落 IPv4（2.5s 级延迟），体感就是“很卡”。改后 PC WLAN 不再有 IPv6 地址。
 2. **强制 40MHz**：见第 3 节末尾。改后 PC 300/300 Mbps，安卓手机 135/108 Mbps 链路；仍只拿到 ~55Mbps 实际下载，说明 WAN/校园出口约 55Mbps 上限，不是无线瓶颈。
 3. **UA2F 只处理 80/8080、QUIC 改 reject**：见 5.1/5.2。非 HTTP TCP 不再进 NFQUEUE，避免 `llhttp parse error` 日志和额外延迟；客户端 HTTP/3 立即回退 TCP。
+4. **WiFi 参数微调**：再加 `legacy_rates=0`（禁 11b 低速率）、`uapsd=0`、`disassoc_low_ack=0`，减少 2.4G 空口浪费与误踢；PC 的 tx retries 从数万降到个位数。实测 PC 仍 ~55Mbps（WAN 上限），手机 1×1 802.11n 2.4G（MCS7/40MHz 150Mbps）实际 30Mbps 左右属单流典型值，换 5G 才能突破 2.4G 天花板。
 
 > 修改 `wifi reload` 后，手机/电脑需要重新连接一次 WiFi 才会拿到新的 40MHz 与 IPv4-only（PC 实测重新执行 `netsh wlan connect` 后才连上 300Mbps）。
 
